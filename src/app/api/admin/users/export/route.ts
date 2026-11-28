@@ -1,3 +1,4 @@
+import type { User as SupabaseAuthUser } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase";
 import { requireEmailAdmin } from "@/lib/email-admin";
 import { NextResponse } from "next/server";
@@ -12,7 +13,7 @@ export async function GET() {
     if ("response" in auth) return auth.response;
 
     const admin = createAdminClient();
-    const users: Awaited<ReturnType<typeof admin.auth.admin.listUsers>>["data"]["users"] = [];
+    const users: SupabaseAuthUser[] = [];
     const perPage = 1000;
     for (let page = 1; ; page += 1) {
       const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
