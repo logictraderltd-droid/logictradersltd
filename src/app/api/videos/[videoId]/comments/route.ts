@@ -76,6 +76,17 @@ async function addAuthorNames(comments: LessonCommentRow[]) {
   const admin = createAdminClient();
   const userIds = Array.from(new Set(comments.map((comment) => comment.user_id)));
   const names = new Map<string, string>();
+  const resolveName = (metadata: Record<string, unknown> | undefined) => {
+    const fullName = metadata?.full_name;
+    if (typeof fullName === "string" && fullName.trim()) return fullName.trim();
+
+    const name = metadata?.name;
+    if (typeof name === "string" && name.trim()) return name.trim();
+
+    const firstName = typeof metadata?.first_name === "string" ? metadata.first_name.trim() : "";
+    const lastName = typeof metadata?.last_name === "string" ? metadata.last_name.trim() : "";
+    return [firstName, lastName].filter(Boolean).join(" ");
+  };
 
   for (let offset = 0; offset < userIds.length; offset += PAGE_SIZE) {
     const { data, error } = await admin
@@ -88,9 +99,21 @@ async function addAuthorNames(comments: LessonCommentRow[]) {
     }
   }
 
+  const usersWithoutProfileNames = userIds.filter((userId) => !names.has(userId));
+  const authUsers = await Promise.all(
+    usersWithoutProfileNames.map(async (userId) => {
+      const { data, error } = await admin.auth.admin.getUserById(userId);
+      if (error) throw error;
+      return { userId, name: resolveName(data.user?.user_metadata) };
+    }),
+  );
+  for (const { userId, name } of authUsers) {
+    if (name) names.set(userId, name);
+  }
+
   return comments.map((comment) => ({
     ...comment,
-    author_name: names.get(comment.user_id) || "Course member",
+    author_name: names.get(comment.user_id) || "Name unavailable",
   }));
 }
 
