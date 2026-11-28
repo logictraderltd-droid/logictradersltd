@@ -19,6 +19,7 @@ export function UsersTab({ users, currentUserId, loadError, onRefresh }: UsersTa
     const [fullName, setFullName] = useState("");
     const [role, setRole] = useState<"admin" | "customer">("customer");
     const [isSaving, setIsSaving] = useState(false);
+    const [isExporting, setIsExporting] = useState(false);
     const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
     const filteredUsers = users.filter(user => {
@@ -74,6 +75,35 @@ export function UsersTab({ users, currentUserId, loadError, onRefresh }: UsersTa
         }
     };
 
+    const exportEmails = async () => {
+        setIsExporting(true);
+        setNotice(null);
+        try {
+            const response = await fetch("/api/admin/users/export", { cache: "no-store" });
+            if (!response.ok) {
+                const result = await response.json().catch(() => null);
+                throw new Error(result?.error || "Unable to export user emails.");
+            }
+
+            const blob = await response.blob();
+            const url = window.URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `logictradersltd-user-emails-${new Date().toISOString().slice(0, 10)}.csv`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.URL.revokeObjectURL(url);
+        } catch (error) {
+            setNotice({
+                type: "error",
+                text: error instanceof Error ? error.message : "Unable to export user emails.",
+            });
+        } finally {
+            setIsExporting(false);
+        }
+    };
+
     return (
         <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -82,8 +112,14 @@ export function UsersTab({ users, currentUserId, loadError, onRefresh }: UsersTa
                     <p className="text-gray-400 mt-1">View and manage user accounts and permissions.</p>
                 </div>
                 <div className="flex gap-2">
-                    <button className="px-4 py-2 bg-dark-800 text-gray-300 rounded-xl hover:bg-dark-700 transition-colors text-sm font-medium flex items-center gap-2">
-                        <Mail className="w-4 h-4" /> Export CSV
+                    <button
+                        type="button"
+                        onClick={() => void exportEmails()}
+                        disabled={isExporting}
+                        className="px-4 py-2 bg-dark-800 text-gray-300 rounded-xl hover:bg-dark-700 transition-colors text-sm font-medium flex items-center gap-2 disabled:opacity-50"
+                    >
+                        {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
+                        {isExporting ? "Exporting..." : "Export CSV"}
                     </button>
                 </div>
             </div>
