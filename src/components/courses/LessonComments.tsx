@@ -75,7 +75,7 @@ export function LessonComments({ videoId }: { videoId: string }) {
   };
 
   return (
-    <section className="dark-card mt-6 p-6" aria-labelledby="lesson-comments-title">
+    <section className="dark-card relative isolate mt-6 p-6" aria-labelledby="lesson-comments-title">
       <div className="mb-5 flex items-center gap-3">
         <MessageSquare className="h-5 w-5 text-gold-400" />
         <h3 id="lesson-comments-title" className="text-xl font-bold text-white">Lesson comments</h3>
@@ -112,16 +112,16 @@ export function LessonComments({ videoId }: { videoId: string }) {
       ) : loadFailed ? null : comments.length === 0 ? (
         <p className="mt-6 text-sm text-gray-400">No comments yet. Be the first to comment.</p>
       ) : (
-        <ul className="mt-6 divide-y divide-dark-700">
+        <ul className="mt-6 divide-y divide-dark-700 overflow-hidden rounded-lg">
           {comments.map((comment) => (
-            <li key={comment.id} className="py-4 first:pt-0 last:pb-0">
+            <li key={comment.id} className="bg-dark-900 px-3 py-4">
               <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
                 <span className="font-semibold text-white">{comment.author_name}</span>
-                <time dateTime={comment.created_at} className="text-xs text-gray-500">
+                <time dateTime={comment.created_at} className="text-xs text-gray-300">
                   {new Date(comment.created_at).toLocaleString()}
                 </time>
               </div>
-              <p className="whitespace-pre-wrap break-words text-sm leading-6 text-gray-300">{comment.body}</p>
+              <p className="whitespace-pre-wrap break-words text-sm leading-6 text-white/90">{comment.body}</p>
             </li>
           ))}
         </ul>
