@@ -15,6 +15,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { createBrowserClient } from "@/lib/supabase";
 import { getYouTubeEmbedUrl } from "@/lib/video";
+import { LessonComments } from "@/components/courses/LessonComments";
 
 interface CourseLesson {
   id: string;
@@ -352,6 +353,7 @@ export default function WatchLessonPage({
                   <p className="text-gray-300 mb-6">{currentLesson.description}</p>
                 )}
               </motion.div>
+              <LessonComments key={params.lessonId} videoId={params.lessonId} />
             </div>
 
             {/* Course Outline Sidebar */}

@@ -8,6 +8,7 @@ import { Course, CourseLesson } from "@/types";
 import { useAuth } from "@/contexts/AuthContext";
 import { getYouTubeEmbedUrl } from "@/lib/video";
 import { getSupportGmailUrl } from "@/lib/support";
+import { LessonComments } from "@/components/courses/LessonComments";
 
 export default function CourseViewerPage() {
     const params = useParams();
@@ -340,6 +341,7 @@ export default function CourseViewerPage() {
                                 <p className="text-gray-400 line-clamp-3 leading-relaxed">{course.description}</p>
                             </div>
                         </div>
+                        {activeLesson && <LessonComments key={activeLesson.id} videoId={activeLesson.id} />}
                     </div>
 
                     {/* Right Column: High-End Sidebar (YouTube-Style Playlist) */}
