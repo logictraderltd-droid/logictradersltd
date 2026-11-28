@@ -30,12 +30,22 @@ interface PaymentRequest {
   redirect_url: string | null;
 }
 
+interface LessonCheckoutItem {
+  id: string;
+  title: string;
+  is_paid: boolean;
+  price_cents: number | null;
+  has_access: boolean;
+}
+
 function LmbtechCheckoutContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const productId = searchParams.get("product");
+  const lessonId = searchParams.get("lessonId");
   const { isAuthenticated, user } = useAuth();
   const [product, setProduct] = useState<Product | null>(null);
+  const [lesson, setLesson] = useState<LessonCheckoutItem | null>(null);
   const [loadingProduct, setLoadingProduct] = useState(true);
   const [availableMethod, setAvailableMethod] = useState(false);
   const [loadingMethods, setLoadingMethods] = useState(true);
@@ -83,25 +93,44 @@ function LmbtechCheckoutContent() {
     }
     let cancelled = false;
     const loadProduct = async () => {
-      const { data, error: productError } = await createBrowserClient()
-        .from("products")
-        .select("*")
-        .eq("id", productId)
-        .single();
-      if (cancelled) return;
-      if (productError || !data) {
-        router.replace("/");
-        return;
+      try {
+        const { data, error: productError } = await createBrowserClient()
+          .from("products")
+          .select("*")
+          .eq("id", productId)
+          .single();
+        if (productError || !data) throw productError || new Error("Course not found.");
+        if (cancelled) return;
+        setProduct(normalizeProductRow(data));
+
+        if (lessonId && isAuthenticated) {
+          const lessonsResponse = await fetch(`/api/courses/${productId}/lessons`, { cache: "no-store" });
+          const lessonsResult = await lessonsResponse.json();
+          if (!lessonsResponse.ok) throw new Error(lessonsResult.error || "Unable to load lesson details.");
+          const selectedLesson = (lessonsResult.lessons as LessonCheckoutItem[]).find((item) => item.id === lessonId);
+          if (!selectedLesson || !selectedLesson.is_paid) {
+            throw new Error("This lesson is not available for paid checkout.");
+          }
+          if (selectedLesson.has_access) {
+            router.replace(`/dashboard/courses/${productId}`);
+            return;
+          }
+          if (!cancelled) setLesson(selectedLesson);
+        }
+      } catch (loadError) {
+        if (!cancelled) setQuoteError(loadError instanceof Error ? loadError.message : "Unable to load checkout details.");
+      } finally {
+        if (!cancelled) setLoadingProduct(false);
       }
-      setProduct(normalizeProductRow(data));
-      setLoadingProduct(false);
     };
     void loadProduct();
     return () => { cancelled = true; };
-  }, [productId, router]);
+  }, [productId, lessonId, isAuthenticated, router]);
 
   useEffect(() => {
-    if (!product?.id || !isAuthenticated || product.metadata?.is_free === true) {
+    if (!product?.id || !isAuthenticated ||
+        (product.metadata?.is_free === true && !lessonId) ||
+        (lessonId && !lesson)) {
       setQuote(null);
       setLoadingQuote(false);
       return;
@@ -114,9 +143,13 @@ function LmbtechCheckoutContent() {
         const response = await fetch("/api/payments/lmbtech/quote", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ productId: product.id }),
+          body: JSON.stringify({ productId: product.id, ...(lessonId ? { lessonId } : {}) }),
         });
         const result = await response.json();
+        if (result.alreadyHasAccess) {
+          router.replace(`/dashboard/courses/${product.id}`);
+          return;
+        }
         if (!response.ok) throw new Error(result.error || "Unable to calculate the payment amount.");
         if (!cancelled) setQuote(result);
       } catch (quoteLoadError) {
@@ -127,7 +160,7 @@ function LmbtechCheckoutContent() {
     };
     void loadQuote();
     return () => { cancelled = true; };
-  }, [product?.id, product?.metadata?.is_free, isAuthenticated, quoteVersion]);
+  }, [product?.id, product?.metadata?.is_free, isAuthenticated, lessonId, lesson, quoteVersion, router]);
 
   const pendingReferenceId = paymentRequest?.status === "pending" ? paymentRequest.reference_id : null;
 
@@ -163,7 +196,7 @@ function LmbtechCheckoutContent() {
     if (!product || !quote || submitting) return;
     setError("");
     if (!isAuthenticated) {
-      router.push(`/login?redirect=${encodeURIComponent(`/checkout/lmbtech?product=${product.id}`)}`);
+      router.push(`/login?redirect=${encodeURIComponent(`/checkout/lmbtech?product=${product.id}${lessonId ? `&lessonId=${lessonId}` : ""}`)}`);
       return;
     }
     if (Date.parse(quote.expiresAt) <= Date.now()) {
@@ -194,6 +227,7 @@ function LmbtechCheckoutContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           productId: product.id,
+          ...(lessonId ? { lessonId } : {}),
           quoteToken: quote.token,
           paymentMethod: "MTN_MOMO_RWA",
           fullName,
@@ -220,7 +254,8 @@ function LmbtechCheckoutContent() {
   };
 
   const price = product
-    ? new Intl.NumberFormat("en-US", { style: "currency", currency: product.currency || "USD" }).format(product.price)
+    ? new Intl.NumberFormat("en-US", { style: "currency", currency: product.currency || "USD" })
+      .format(lesson ? (lesson.price_cents || 0) / 100 : product.price)
     : "";
   const manualBotDelivery = product?.type === "bot" && product.metadata?.delivery_method === "manual_email";
 
@@ -241,11 +276,18 @@ function LmbtechCheckoutContent() {
             <section className="dark-card p-6">
               <h1 className="text-xl font-bold text-white">Checkout</h1>
               <div className="mt-6 border-b border-dark-800 pb-5">
-                <h2 className="font-semibold text-white">{product.name}</h2>
-                <p className="mt-1 text-sm capitalize text-gray-400">{product.type}</p>
+                <h2 className="font-semibold text-white">{lesson?.title || product.name}</h2>
+                <p className="mt-1 text-sm capitalize text-gray-400">{lesson ? `${product.name} · Lesson` : product.type}</p>
               </div>
               <dl className="mt-5 space-y-3 text-sm">
-                <div className="flex justify-between gap-4"><dt className="text-gray-400">Product price</dt><dd>{product.metadata?.is_free === true ? "Free" : price}</dd></div>
+                <div className="flex justify-between gap-4">
+                  <dt className="text-gray-400">{lessonId ? "Lesson price" : "Product price"}</dt>
+                  <dd>{lesson
+                    ? price
+                    : lessonId
+                      ? isAuthenticated ? "Loading lesson price..." : "Sign in to view price"
+                      : product.metadata?.is_free === true ? "Free" : price}</dd>
+                </div>
                 {quote && <div className="flex justify-between gap-4"><dt className="text-gray-400">Amount to pay</dt><dd className="font-semibold text-white">{quote.amount}</dd></div>}
               </dl>
               {quote && <p className="mt-5 text-xs text-gray-500">RWF/USD rate {quote.exchangeRate.toFixed(4)} · Updated {new Date(quote.rateAsOf).toLocaleString()} · Quote expires {new Date(quote.expiresAt).toLocaleTimeString()}</p>}
@@ -271,7 +313,18 @@ function LmbtechCheckoutContent() {
                       <Smartphone className="h-4 w-4" /> MTN Mobile Money
                     </div>
                   ) : <p className="mt-4 text-sm text-gray-400">{loadingMethods ? "Loading payment method..." : "Mobile Money is currently unavailable."}</p>}
-                  {!isAuthenticated && <p className="mt-4 text-sm text-gray-400">Sign in to continue checkout.</p>}
+                  {!isAuthenticated && (
+                    <p className="mt-4 text-sm text-gray-400">
+                      Sign in to continue checkout.{" "}
+                      <Link
+                        href={`/login?redirect=${encodeURIComponent(`/checkout/lmbtech?product=${product.id}${lessonId ? `&lessonId=${lessonId}` : ""}`)}`}
+                        className="text-gold-300 underline"
+                      >
+                        Sign in
+                      </Link>
+                    </p>
+                  )}
+                  {quoteError && <p role="alert" className="mt-4 text-sm text-red-300">{quoteError}</p>}
                   <div className="mt-5 space-y-4">
                     <label className="block space-y-1 text-sm text-gray-400">Full name
                       <input value={fullName} onChange={(event) => setFullName(event.target.value)} className="dark-input w-full" autoComplete="name" />
@@ -288,7 +341,6 @@ function LmbtechCheckoutContent() {
                       </label>
                     </>}
                   </div>
-                  {quoteError && <p role="alert" className="mt-4 text-sm text-red-300">{quoteError}</p>}
                   {quoteError && <button type="button" onClick={() => setQuoteVersion((version) => version + 1)} className="mt-2 text-sm text-gold-300 underline">Refresh payment amount</button>}
                   {error && <p role="alert" className="mt-4 text-sm text-red-300">{error}</p>}
                   {loadingQuote && <p className="mt-4 text-sm text-gray-400">Calculating current RWF amount...</p>}

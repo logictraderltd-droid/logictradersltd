@@ -42,7 +42,7 @@ export async function fulfillVerifiedOrder(payment: VerifiedOrderPayment) {
 
   const { data: product, error: productError } = await supabase
     .from("products")
-    .select("id, product_type, metadata")
+    .select("id, product_type, currency, is_active, metadata")
     .eq("id", payment.productId)
     .maybeSingle();
   if (productError) throw productError;
@@ -94,6 +94,41 @@ export async function fulfillVerifiedOrder(payment: VerifiedOrderPayment) {
   }
 
   const deliveryMethod = order.metadata?.delivery_method;
+  const isLessonPurchase = order.metadata?.purchase_type === "lesson";
+  if (isLessonPurchase) {
+    const lessonId = typeof order.metadata?.lesson_id === "string" ? order.metadata.lesson_id : "";
+    const level = String(product.metadata?.level || "").toLowerCase();
+    if (!lessonId ||
+        product.product_type !== "course" ||
+        product.is_active !== true ||
+        product.metadata?.is_free !== true ||
+        String(product.currency || "USD").toUpperCase() !== "USD" ||
+        level !== "beginner") {
+      throw new Error("Lesson payment order is not for an eligible beginner free course.");
+    }
+
+    const { data: lesson, error: lessonError } = await supabase
+      .from("course_videos")
+      .select("id, product_id, is_paid")
+      .eq("id", lessonId)
+      .maybeSingle();
+    if (lessonError) throw lessonError;
+    if (!lesson ||
+        lesson.product_id !== payment.productId ||
+        lesson.is_paid !== true) {
+      throw new Error("Verified payment does not match an active payable lesson.");
+    }
+
+    const { error: purchaseError } = await supabase
+      .from("course_lesson_purchases")
+      .upsert({
+        user_id: payment.userId,
+        lesson_id: lessonId,
+        order_id: payment.orderId,
+      }, { onConflict: "user_id,lesson_id" });
+    if (purchaseError) throw purchaseError;
+  }
+
   if (product.product_type === "bot" && deliveryMethod === "manual_email") {
     const { data: deliveryRequest, error: deliveryLookupError } = await supabase
       .from("bot_delivery_requests")
@@ -109,7 +144,7 @@ export async function fulfillVerifiedOrder(payment: VerifiedOrderPayment) {
       .update({ status: "pending_delivery", updated_at: now.toISOString() })
       .eq("id", deliveryRequest.id);
     if (deliveryUpdateError) throw deliveryUpdateError;
-  } else {
+  } else if (!isLessonPurchase) {
     const accessPayload: Record<string, unknown> = {
       user_id: payment.userId,
       product_id: payment.productId,

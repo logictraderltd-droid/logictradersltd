@@ -6,7 +6,7 @@ export async function reconcileLmbtechPayment(referenceId: string, callbackTrans
   const admin = createAdminClient();
   const { data: payment, error: paymentError } = await admin
     .from("lmbtech_payment_requests")
-    .select("id, reference_id, order_id, user_id, product_id, amount_rwf, original_amount_cents, status, gateway_transaction_id")
+    .select("id, reference_id, order_id, user_id, product_id, lesson_id, amount_rwf, original_amount_cents, status, gateway_transaction_id")
     .eq("reference_id", referenceId)
     .maybeSingle();
   if (paymentError) throw paymentError;
@@ -26,13 +26,15 @@ export async function reconcileLmbtechPayment(referenceId: string, callbackTrans
   if (transaction.status === "success") {
     const { data: order, error: orderError } = await admin
       .from("orders")
-      .select("id, user_id, product_id, product_type, amount_cents, currency, status")
+      .select("id, user_id, product_id, product_type, amount_cents, currency, status, metadata")
       .eq("id", payment.order_id)
       .maybeSingle();
     if (orderError) throw orderError;
     if (!order || order.user_id !== payment.user_id || order.product_id !== payment.product_id ||
         Number(order.amount_cents) !== Number(payment.original_amount_cents) ||
         String(order.currency).toUpperCase() !== "USD" ||
+        (payment.lesson_id || null) !==
+          (typeof order.metadata?.lesson_id === "string" ? order.metadata.lesson_id : null) ||
         order.status === "failed" || order.status === "refunded") {
       throw new Error("LMBTech payment does not match a payable order.");
     }

@@ -8,6 +8,7 @@ export interface ManualPaymentQuote {
   quoteId: string;
   userId: string;
   productId: string;
+  lessonId?: string;
   originalAmountCents: number;
   originalCurrency: "USD";
   amountMinor: number;
@@ -130,6 +131,7 @@ export async function createManualPaymentQuote(
   input: {
     userId: string;
     productId: string;
+    lessonId?: string;
     originalAmountCents: number;
     originalCurrency: string;
     method: ManualPaymentMethod;
@@ -160,6 +162,7 @@ export async function createManualPaymentQuote(
     quoteId: randomUUID(),
     userId: input.userId,
     productId: input.productId,
+    ...(input.lessonId ? { lessonId: input.lessonId } : {}),
     originalAmountCents: input.originalAmountCents,
     originalCurrency: "USD",
     amountMinor,
@@ -209,6 +212,9 @@ export function verifyManualPaymentQuote(
   const expiresAt = Date.parse(quote.expiresAt);
   if (quote.userId !== userId ||
       !["mobile_money", "binance"].includes(quote.method) ||
+      (quote.lessonId !== undefined &&
+        (typeof quote.lessonId !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(quote.lessonId))) ||
       (quote.method === "mobile_money" && quote.currency !== "RWF") ||
       (quote.method === "binance" && quote.currency !== "USDT") ||
       (quote.displayCurrency !== "USD" && quote.displayCurrency !== quote.currency) ||

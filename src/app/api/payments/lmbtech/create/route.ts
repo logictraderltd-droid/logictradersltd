@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { createAdminClient } from "@/lib/supabase";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { getPlatformSettings } from "@/lib/platform-settings";
+import { getPayableBeginnerLesson, hasActiveCourseAccess, hasLessonPurchase } from "@/lib/course-lessons";
 import { verifyManualPaymentQuote, type ManualPaymentQuote } from "@/lib/manual-payments";
 import {
   getLmbtechCallbackUrl,
@@ -48,6 +49,7 @@ export async function POST(request: Request) {
 
     const body = await request.json() as Record<string, unknown>;
     const productId = cleanString(body.productId);
+    const lessonId = cleanString(body.lessonId);
     const quoteToken = cleanString(body.quoteToken);
     const paymentMethod = body.paymentMethod;
     const fullName = cleanString(body.fullName || user.user_metadata?.full_name);
@@ -74,7 +76,7 @@ export async function POST(request: Request) {
       .eq("id", productId)
       .maybeSingle();
     if (productError) throw productError;
-    if (!product || !product.is_active || product.metadata?.is_free === true) {
+    if (!product || !product.is_active || (!lessonId && product.metadata?.is_free === true)) {
       return NextResponse.json({ error: "This product is not available for paid checkout." }, { status: 404 });
     }
     if (String(product.currency || "USD").toUpperCase() !== "USD") {
@@ -89,9 +91,25 @@ export async function POST(request: Request) {
         refreshQuote: true,
       }, { status: 409 });
     }
-    if (quote.productId !== product.id || quote.method !== "mobile_money" || quote.currency !== "RWF" ||
-        quote.originalAmountCents !== Number(product.price_cents)) {
+    if (quote.productId !== product.id || quote.lessonId !== (lessonId || undefined) ||
+        quote.method !== "mobile_money" || quote.currency !== "RWF") {
       return NextResponse.json({ error: "The payment quote does not match the current product price. Request a new quote." }, { status: 409 });
+    }
+
+    let originalAmountCents = Number(product.price_cents);
+    if (lessonId) {
+      const payable = await getPayableBeginnerLesson(admin, product.id, lessonId);
+      if (!payable) {
+        return NextResponse.json({ error: "This lesson is no longer available for paid checkout." }, { status: 404 });
+      }
+      if (await hasLessonPurchase(admin, user.id, lessonId) ||
+          await hasActiveCourseAccess(admin, user.id, product.id)) {
+        return NextResponse.json({ error: "You already have access to this lesson." }, { status: 409 });
+      }
+      originalAmountCents = payable.lesson.price_cents;
+    }
+    if (quote.originalAmountCents !== originalAmountCents) {
+      return NextResponse.json({ error: "The lesson price changed. Request a new quote." }, { status: 409 });
     }
 
     if (product.product_type === "course") {
@@ -109,15 +127,24 @@ export async function POST(request: Request) {
     }
 
     stage = "checking pending payment";
-    const { data: existingRequest, error: existingError } = await admin
+    let existingLmbtechRequestQuery = admin
       .from("lmbtech_payment_requests")
-      .select("reference_id, payment_method, amount_rwf, status, redirect_url")
+      .select("reference_id, payment_method, amount_rwf, original_amount_cents, status, redirect_url")
       .eq("user_id", user.id)
-      .eq("product_id", product.id)
+      .eq("product_id", product.id);
+    existingLmbtechRequestQuery = lessonId
+      ? existingLmbtechRequestQuery.eq("lesson_id", lessonId)
+      : existingLmbtechRequestQuery.is("lesson_id", null);
+    const { data: existingRequest, error: existingError } = await existingLmbtechRequestQuery
       .eq("status", "pending")
       .maybeSingle();
     if (existingError) throw existingError;
     if (existingRequest) {
+      if (Number(existingRequest.original_amount_cents) !== originalAmountCents) {
+        return NextResponse.json({
+          error: "You have a pending payment at the previous lesson price. Resolve it before starting another payment.",
+        }, { status: 409 });
+      }
       return NextResponse.json({
         request: existingRequest,
         reused: true,
@@ -156,13 +183,17 @@ export async function POST(request: Request) {
       .insert({
         user_id: user.id,
         product_id: product.id,
-        amount: Number(product.price_cents) / 100,
-        amount_cents: Number(product.price_cents),
+        amount: originalAmountCents / 100,
+        amount_cents: originalAmountCents,
         product_type: product.product_type,
         currency: "USD",
         status: "pending",
         payment_method: `lmbtech_${paymentMethod.toLowerCase()}`,
-        metadata: { payment_provider: "lmbtech", delivery_method: deliveryMethod },
+        metadata: {
+          payment_provider: "lmbtech",
+          delivery_method: deliveryMethod,
+          ...(lessonId ? { purchase_type: "lesson", lesson_id: lessonId } : {}),
+        },
       })
       .select("id")
       .single();
@@ -177,9 +208,10 @@ export async function POST(request: Request) {
         order_id: order.id,
         user_id: user.id,
         product_id: product.id,
+        lesson_id: lessonId || null,
         payment_method: paymentMethod,
         amount_rwf: amountRwf,
-        original_amount_cents: Number(product.price_cents),
+        original_amount_cents: originalAmountCents,
         exchange_rate: exchangeRate,
         status: "pending",
       })

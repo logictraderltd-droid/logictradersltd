@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
 import { ArrowLeft, Play, Lock, CheckCircle, Clock, BookOpen, Download, AlertCircle, Share2, Star, MonitorPlay, List, ChevronRight, ChevronLeft, SkipForward, SkipBack } from "lucide-react";
 import { createBrowserClient } from "@/lib/supabase";
 import { Course, CourseLesson } from "@/types";
@@ -10,13 +11,19 @@ import { getYouTubeEmbedUrl } from "@/lib/video";
 import { getSupportGmailUrl } from "@/lib/support";
 import { LessonComments } from "@/components/courses/LessonComments";
 
+interface ViewerLesson extends Omit<CourseLesson, "created_at"> {
+    is_paid: boolean;
+    price_cents: number | null;
+    has_access: boolean;
+}
+
 export default function CourseViewerPage() {
     const params = useParams();
     const router = useRouter();
     const { isAdmin: authIsAdmin, isLoading: authLoading } = useAuth();
     const [course, setCourse] = useState<Course | null>(null);
-    const [lessons, setLessons] = useState<CourseLesson[]>([]);
-    const [activeLesson, setActiveLesson] = useState<CourseLesson | null>(null);
+    const [lessons, setLessons] = useState<ViewerLesson[]>([]);
+    const [activeLesson, setActiveLesson] = useState<ViewerLesson | null>(null);
     const [completedLessons, setCompletedLessons] = useState<string[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [isSavingProgress, setIsSavingProgress] = useState(false);
@@ -28,9 +35,9 @@ export default function CourseViewerPage() {
     const prevLesson = currentIndex > 0 ? lessons[currentIndex - 1] : null;
     const nextLesson = currentIndex < lessons.length - 1 ? lessons[currentIndex + 1] : null;
 
-    const handleLessonTransition = (lesson: CourseLesson) => {
+    const handleLessonTransition = (lesson: ViewerLesson) => {
         setActiveLesson(lesson);
-        setIsPlaying(true);
+        setIsPlaying(lesson.has_access);
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
@@ -76,19 +83,15 @@ export default function CourseViewerPage() {
                 setCourse(data as Course);
 
                 // 3. Fetch lessons
-                const { data: lessonsData, error: lessonsError } = await supabase
-                    .from('course_videos')
-                    .select('*')
-                    .eq('product_id', params.courseId)
-                    .order('sort_order', { ascending: true });
+                const lessonsResponse = await fetch(`/api/courses/${params.courseId}/lessons`, { cache: "no-store" });
+                const lessonsResult = await lessonsResponse.json();
+                if (!lessonsResponse.ok) throw new Error(lessonsResult.error || 'Unable to load course lessons.');
 
-                if (lessonsError) throw lessonsError;
-
-                const lessonsList = lessonsData || [];
+                const lessonsList = lessonsResult.lessons as ViewerLesson[];
                 setLessons(lessonsList);
 
                 if (lessonsList.length > 0) {
-                    setActiveLesson(lessonsList[0]);
+                    setActiveLesson(lessonsList.find(lesson => lesson.has_access) || lessonsList[0]);
                 }
 
                 // 4. Fetch Progress
@@ -111,10 +114,11 @@ export default function CourseViewerPage() {
         };
 
         fetchCourse();
-    }, [params.courseId, router]);
+    }, [params.courseId, router, authIsAdmin]);
 
     const handleToggleComplete = async (lessonId: string) => {
         try {
+            if (!activeLesson?.has_access || activeLesson.id !== lessonId) return;
             setIsSavingProgress(true);
             const supabase = createBrowserClient();
             const { data: { user } } = await supabase.auth.getUser();
@@ -226,7 +230,26 @@ export default function CourseViewerPage() {
                     <div className="lg:col-span-8 space-y-6">
                         {/* Cinematic Video Player */}
                         <div className="group relative w-full aspect-video bg-dark-950 rounded-3xl overflow-hidden shadow-[0_0_50px_rgba(0,0,0,0.5)] border border-white/5">
-                            {!isPlaying ? (
+                            {activeLesson && !activeLesson.has_access ? (
+                                <div className="absolute inset-0 z-20 flex items-center justify-center bg-dark-950 p-6 text-center">
+                                    <div className="max-w-md">
+                                        <Lock className="mx-auto mb-4 h-12 w-12 text-gold-400" />
+                                        <h2 className="text-2xl font-bold text-white">Unlock this lesson</h2>
+                                        <p className="mt-2 text-gray-400">Pay once to access this lesson while keeping the rest of the course free.</p>
+                                        {activeLesson.price_cents != null && (
+                                            <p className="mt-4 text-xl font-semibold text-gold-300">
+                                                {new Intl.NumberFormat("en-US", { style: "currency", currency: course.currency || "USD" }).format(activeLesson.price_cents / 100)}
+                                            </p>
+                                        )}
+                                        <Link
+                                            href={`/checkout/lmbtech?product=${course.id}&lessonId=${activeLesson.id}`}
+                                            className="gold-button mt-5 inline-flex"
+                                        >
+                                            Pay for this lesson
+                                        </Link>
+                                    </div>
+                                </div>
+                            ) : !isPlaying ? (
                                 <div className="absolute inset-0 flex flex-col items-center justify-center cursor-pointer z-20 group/play"
                                     onClick={() => setIsPlaying(true)}>
                                     <div className="absolute inset-0">
@@ -300,7 +323,7 @@ export default function CourseViewerPage() {
                                 </button>
                                 <button
                                     onClick={() => handleToggleComplete(activeLesson?.id || '')}
-                                    disabled={isSavingProgress || !activeLesson}
+                                    disabled={isSavingProgress || !activeLesson || !activeLesson.has_access}
                                     className={`px-6 py-3 rounded-xl font-bold transition-all flex items-center gap-2 ${completedLessons.includes(activeLesson?.id || '')
                                         ? 'bg-green-500/10 text-green-500 border border-green-500/20'
                                         : 'bg-gold-500 text-black hover:bg-gold-600 shadow-lg shadow-gold-500/20'
@@ -341,7 +364,7 @@ export default function CourseViewerPage() {
                                 <p className="text-gray-400 line-clamp-3 leading-relaxed">{course.description}</p>
                             </div>
                         </div>
-                        {activeLesson && <LessonComments key={activeLesson.id} videoId={activeLesson.id} />}
+                        {activeLesson?.has_access && <LessonComments key={activeLesson.id} videoId={activeLesson.id} />}
                     </div>
 
                     {/* Right Column: High-End Sidebar (YouTube-Style Playlist) */}
@@ -406,6 +429,12 @@ export default function CourseViewerPage() {
                                                     </h4>
                                                 </div>
                                                 <p className="text-[11px] text-gray-500 mt-1 line-clamp-1">{lesson.description || 'Watch now'}</p>
+                                                {!lesson.has_access && lesson.price_cents != null && (
+                                                    <p className="mt-1 flex items-center gap-1 text-[11px] text-gold-400">
+                                                        <Lock className="h-3 w-3" />
+                                                        {new Intl.NumberFormat("en-US", { style: "currency", currency: course.currency || "USD" }).format(lesson.price_cents / 100)}
+                                                    </p>
+                                                )}
                                             </div>
 
                                             {isActive && (

@@ -26,11 +26,17 @@ interface CourseLesson {
   thumbnail_url?: string | null;
   duration_seconds?: number | null;
   sort_order?: number | null;
+  is_paid: boolean;
+  price_cents: number | null;
+  has_access: boolean;
 }
 
 interface Course {
   id: string;
   name: string;
+  is_active: boolean;
+  currency?: string;
+  metadata: Record<string, unknown> | null;
 }
 
 export default function WatchLessonPage({
@@ -59,7 +65,7 @@ export default function WatchLessonPage({
     if (isAuthenticated) {
       fetchLessonData();
     }
-  }, [params.lessonId, user, authLoading, isAuthenticated]);
+  }, [params.id, params.lessonId, user, authLoading, isAuthenticated]);
 
   useEffect(() => {
     // Cleanup interval on unmount
@@ -74,62 +80,28 @@ export default function WatchLessonPage({
     const supabase = createBrowserClient();
 
     try {
-      // Fetch current lesson
-      const { data: lessonData, error: lessonError } = await supabase
-        .from("course_videos")
-        .select("*")
-        .eq("id", params.lessonId)
-        .single();
-
-      if (lessonError) throw lessonError;
+      const lessonsResponse = await fetch(`/api/courses/${params.id}/lessons`, { cache: "no-store" });
+      const lessonsResult = await lessonsResponse.json();
+      if (!lessonsResponse.ok) throw new Error(lessonsResult.error || "Unable to load course lessons.");
+      const lessonsData = lessonsResult.lessons as CourseLesson[];
+      const lessonData = lessonsData.find((lesson) => lesson.id === params.lessonId);
+      if (!lessonData) throw new Error("Lesson not found.");
       setCurrentLesson(lessonData);
 
       // Fetch course
       const { data: courseData } = await supabase
         .from("products")
-        .select("id, name, is_active, metadata")
-        .eq("id", lessonData.product_id)
+        .select("id, name, is_active, currency, metadata")
+        .eq("id", params.id)
         .single();
 
       setCourse(courseData);
+      setAllLessons(lessonsData);
+      setHasAccess(lessonData.has_access);
+      if (!lessonData.has_access) return;
+      setVideoUrl(lessonData.video_url);
 
-      // Fetch all lessons for navigation
-      const { data: lessonsData } = await supabase
-        .from("course_videos")
-        .select("*")
-        .eq("product_id", lessonData.product_id)
-        .order("sort_order", { ascending: true });
-
-      setAllLessons(lessonsData || []);
-
-      // Free courses require a signed-in account; paid courses require an unexpired entitlement.
-      const isFreeCourse = courseData?.is_active === true && courseData.metadata?.is_free === true;
-      let canWatch = false;
-      if (user && isFreeCourse) {
-        setHasAccess(true);
-        canWatch = true;
-      } else if (user) {
-        const { data: accessData } = await supabase
-          .from("user_access")
-          .select("*")
-          .eq("user_id", user.id)
-          .eq("product_id", lessonData.product_id)
-          .eq("is_active", true)
-          .maybeSingle();
-
-        const access = !!accessData && (!accessData.expires_at || new Date(accessData.expires_at) > new Date());
-        setHasAccess(access);
-        canWatch = access;
-      }
-
-      if (user && canWatch) {
-        const response = await fetch(`/api/videos/${params.lessonId}`);
-        const data = await response.json();
-        if (!response.ok || typeof data.url !== 'string') {
-          throw new Error(data.error || 'Unable to load this course video.');
-        }
-        setVideoUrl(data.url);
-
+      if (user) {
         const { data: progressData } = await supabase
           .from("video_progress")
           .select("progress_seconds, completed")
@@ -212,14 +184,28 @@ export default function WatchLessonPage({
   }
 
   if (!hasAccess) {
+    const isBeginnerFreeCourse =
+      course?.is_active === true &&
+      course.metadata?.is_free === true &&
+      String(course.metadata?.level || "").toLowerCase() === "beginner";
     return (
       <div className="min-h-screen bg-dark-950 flex items-center justify-center">
         <div className="text-center">
           <Lock className="w-16 h-16 text-gray-600 mx-auto mb-4" />
-          <h1 className="text-2xl font-bold mb-4">Access Denied</h1>
-          <p className="text-gray-400 mb-6">
-            You need to enroll in this course to watch this lesson.
-          </p>
+          <h1 className="text-2xl font-bold mb-4">{currentLesson?.is_paid && isBeginnerFreeCourse ? "Unlock this lesson" : "Access Denied"}</h1>
+          <p className="text-gray-400 mb-6">{currentLesson?.is_paid && isBeginnerFreeCourse
+            ? "Pay once to access this lesson while keeping the rest of the course free."
+            : "You need to enroll in this course to watch this lesson."}</p>
+          {currentLesson?.is_paid && isBeginnerFreeCourse && currentLesson.price_cents != null && (
+            <p className="mb-6 text-lg font-semibold text-gold-300">
+              {new Intl.NumberFormat("en-US", { style: "currency", currency: course?.currency || "USD" }).format(currentLesson.price_cents / 100)}
+            </p>
+          )}
+          {currentLesson?.is_paid && isBeginnerFreeCourse && (
+            <Link href={`/checkout/lmbtech?product=${params.id}&lessonId=${currentLesson.id}`} className="gold-button">
+              Pay for this lesson
+            </Link>
+          )}
           <Link href={`/courses/${params.id}`} className="gold-button">
             View Course Details
           </Link>
@@ -364,13 +350,12 @@ export default function WatchLessonPage({
                   {allLessons.map((lesson) => {
                     const isCompleted = false; // TODO: Check completion status
                     const isCurrent = lesson.id === params.lessonId;
-                    const canAccess = hasAccess;
+                    const canAccess = lesson.has_access;
 
                     return (
                       <button
                         key={lesson.id}
-                        onClick={() => canAccess && goToLesson(lesson.id)}
-                        disabled={!canAccess}
+                        onClick={() => goToLesson(lesson.id)}
                         className={`w-full text-left p-3 rounded-lg transition-colors ${isCurrent
                             ? "bg-gold-500/20 border border-gold-500/50"
                             : canAccess

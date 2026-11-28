@@ -95,7 +95,12 @@ export function ProductsTab({ products, onRefresh }: ProductsTabProps) {
         thumbnail_url: "",
         duration_seconds: "",
         sort_order: 0,
+        is_paid: false,
+        price: "",
     });
+    const canSetLessonPrice =
+        activeCourseForLessons?.metadata?.is_free === true &&
+        String(activeCourseForLessons.metadata?.level || "").toLowerCase() === "beginner";
 
     const handleOpenModal = async (product?: Product) => {
         setNotification(null);
@@ -475,6 +480,13 @@ export function ProductsTab({ products, onRefresh }: ProductsTabProps) {
         if (!activeCourseForLessons) return;
         setIsLoading(true);
         const durationValue = Number(lessonForm.duration_seconds);
+        const priceValue = Number(lessonForm.price);
+        if (canSetLessonPrice && lessonForm.is_paid &&
+            (!Number.isFinite(priceValue) || priceValue <= 0 || priceValue > 100000)) {
+            setNotification({ type: 'error', message: 'Enter a lesson price greater than $0 and no more than $100,000.' });
+            setIsLoading(false);
+            return;
+        }
         const payload = {
             product_id: activeCourseForLessons.id,
             title: lessonForm.title.trim(),
@@ -483,6 +495,10 @@ export function ProductsTab({ products, onRefresh }: ProductsTabProps) {
             thumbnail_url: lessonForm.thumbnail_url.trim() || null,
             duration_seconds: lessonForm.duration_seconds && Number.isFinite(durationValue) ? durationValue : null,
             sort_order: Number.isFinite(Number(lessonForm.sort_order)) ? Number(lessonForm.sort_order) : 0,
+            ...(canSetLessonPrice ? {
+                is_paid: lessonForm.is_paid,
+                price_cents: lessonForm.is_paid ? Math.round(priceValue * 100) : null,
+            } : {}),
         };
 
         try {
@@ -1319,7 +1335,7 @@ export function ProductsTab({ products, onRefresh }: ProductsTabProps) {
                                         <h4 className="font-bold text-gray-400 uppercase tracking-widest text-xs">Course Lessons ({lessons.length})</h4>
                                         <button
                                             onClick={() => {
-                                                setLessonForm({ title: "", description: "", video_url: "", thumbnail_url: "", duration_seconds: "", sort_order: lessons.length + 1 });
+                                                setLessonForm({ title: "", description: "", video_url: "", thumbnail_url: "", duration_seconds: "", sort_order: lessons.length + 1, is_paid: false, price: "" });
                                                 setEditingLesson(null);
                                                 setIsAddingLesson(true);
                                             }}
@@ -1338,6 +1354,11 @@ export function ProductsTab({ products, onRefresh }: ProductsTabProps) {
                                                 <div className="flex-1">
                                                     <h5 className="font-bold text-white group-hover:text-purple-400 transition-colors">{lesson.title}</h5>
                                                     <p className="text-xs text-gray-500 line-clamp-1">{lesson.description || 'No description provided.'}</p>
+                                                    {canSetLessonPrice && (
+                                                        <p className={`mt-1 text-xs ${lesson.is_paid ? "text-amber-300" : "text-green-400"}`}>
+                                                            {lesson.is_paid ? `Paid · $${(Number(lesson.price_cents) / 100).toFixed(2)}` : "Free lesson"}
+                                                        </p>
+                                                    )}
                                                 </div>
                                                 <div className="flex items-center gap-4 text-xs">
                                                     <div className="flex gap-2">
@@ -1351,6 +1372,8 @@ export function ProductsTab({ products, onRefresh }: ProductsTabProps) {
                                                                     thumbnail_url: lesson.thumbnail_url || "",
                                                                     duration_seconds: lesson.duration_seconds == null ? "" : String(lesson.duration_seconds),
                                                                     sort_order: lesson.sort_order ?? 0,
+                                                                    is_paid: lesson.is_paid === true,
+                                                                    price: lesson.price_cents == null ? "" : (Number(lesson.price_cents) / 100).toFixed(2),
                                                                 });
                                                                 setIsAddingLesson(true);
                                                             }}
@@ -1428,6 +1451,36 @@ export function ProductsTab({ products, onRefresh }: ProductsTabProps) {
                                                 </CldUploadWidget>
                                             </div>
                                         </div>
+                                        {canSetLessonPrice && (
+                                            <div className="space-y-3 rounded-xl border border-dark-800 bg-dark-950 p-4 md:col-span-2">
+                                                <label className="flex items-center gap-3 text-sm font-medium text-white">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={lessonForm.is_paid}
+                                                        onChange={(event) => setLessonForm({ ...lessonForm, is_paid: event.target.checked })}
+                                                        className="h-4 w-4 accent-purple-600"
+                                                    />
+                                                    Make this lesson paid
+                                                </label>
+                                                {lessonForm.is_paid && (
+                                                    <label className="block max-w-xs space-y-2 text-sm text-gray-400">
+                                                        Lesson price (USD)
+                                                        <input
+                                                            type="number"
+                                                            min="0.01"
+                                                            max="100000"
+                                                            step="0.01"
+                                                            required
+                                                            value={lessonForm.price}
+                                                            onChange={(event) => setLessonForm({ ...lessonForm, price: event.target.value })}
+                                                            className="w-full rounded-xl border border-dark-800 bg-dark-950 px-4 py-3 text-white focus:border-purple-500/50 outline-none"
+                                                            placeholder="e.g. 5.00"
+                                                        />
+                                                    </label>
+                                                )}
+                                                <p className="text-xs text-gray-500">Only available for beginner courses marked free. Students pay for this lesson only.</p>
+                                            </div>
+                                        )}
                                         <div className="space-y-2">
                                             <label className="text-sm font-medium text-gray-400">Sort Order</label>
                                             <input
