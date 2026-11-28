@@ -19,7 +19,9 @@
     "next-cloudinary": "^6.17.5",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "stripe": "^16.8.0"
+    "resend": "^6.41.0",
+    "stripe": "^16.8.0",
+    "svix": "^2.11.1"
   },
   "devDependencies": {
     "@types/node": "^20",
