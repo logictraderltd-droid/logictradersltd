@@ -20,6 +20,7 @@ export function UsersTab({ users, currentUserId, loadError, onRefresh }: UsersTa
     const [role, setRole] = useState<"admin" | "customer">("customer");
     const [isSaving, setIsSaving] = useState(false);
     const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+    const [isExporting, setIsExporting] = useState(false);
 
     const filteredUsers = users.filter(user => {
         const matchesSearch = (user.email || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -74,6 +75,32 @@ export function UsersTab({ users, currentUserId, loadError, onRefresh }: UsersTa
         }
     };
 
+    const exportUsers = async () => {
+        setIsExporting(true);
+        setNotice(null);
+        try {
+            const response = await fetch("/api/admin/users/export", { cache: "no-store" });
+            if (!response.ok) {
+                const result = await response.json().catch(() => null);
+                throw new Error(result?.error || "Unable to export users.");
+            }
+            const blob = await response.blob();
+            const url = window.URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `logictradersltd-users-${new Date().toISOString().slice(0, 10)}.csv`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.URL.revokeObjectURL(url);
+            setNotice({ type: "success", text: "Registered users exported successfully." });
+        } catch (error) {
+            setNotice({ type: "error", text: error instanceof Error ? error.message : "Unable to export users." });
+        } finally {
+            setIsExporting(false);
+        }
+    };
+
     return (
         <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -82,8 +109,9 @@ export function UsersTab({ users, currentUserId, loadError, onRefresh }: UsersTa
                     <p className="text-gray-400 mt-1">View and manage user accounts and permissions.</p>
                 </div>
                 <div className="flex gap-2">
-                    <button className="px-4 py-2 bg-dark-800 text-gray-300 rounded-xl hover:bg-dark-700 transition-colors text-sm font-medium flex items-center gap-2">
-                        <Mail className="w-4 h-4" /> Export CSV
+                    <button type="button" onClick={() => void exportUsers()} disabled={isExporting} className="px-4 py-2 bg-dark-800 text-gray-300 rounded-xl hover:bg-dark-700 transition-colors text-sm font-medium flex items-center gap-2 disabled:opacity-50">
+                        {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
+                        Export CSV
                     </button>
                 </div>
             </div>

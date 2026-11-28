@@ -16,6 +16,9 @@ import {
   Youtube,
   Music2,
   Send,
+  Mail,
+  Eye,
+  History,
 } from "lucide-react";
 import { createBrowserClient } from "@/lib/supabase";
 
@@ -50,6 +53,15 @@ const getUploadUrlFromResult = (result: any): string | null => {
   return secureUrl || null;
 };
 
+const getSafePreviewHtml = (html: string) =>
+  html
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<(iframe|object|embed|form|input|button|textarea|select)\b[^>]*>/gi, "")
+    .replace(/\s(?:on[a-z]+|formaction)\s*=\s*(["']).*?\1/gi, "")
+    .replace(/(?:href|src)\s*=\s*(["'])\s*javascript:[\s\S]*?\1/gi, "")
+    .slice(0, 250000);
+
 function getPlatformIcon(platform: SocialItem["platform"]) {
   switch (platform) {
     case "youtube": return Youtube;
@@ -78,6 +90,18 @@ export function MarketingTab() {
   });
   const [isLoading, setIsLoading] = useState(false);
   const [notification, setNotification] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [campaignView, setCampaignView] = useState<"compose" | "history">("compose");
+  const [campaignType, setCampaignType] = useState<"announcement" | "marketing">("announcement");
+  const [subject, setSubject] = useState("");
+  const [previewText, setPreviewText] = useState("");
+  const [htmlBody, setHtmlBody] = useState("");
+  const [textBody, setTextBody] = useState("");
+  const [testEmail, setTestEmail] = useState("");
+  const [recipientCount, setRecipientCount] = useState<number | null>(null);
+  const [excludedCount, setExcludedCount] = useState<number | null>(null);
+  const [campaigns, setCampaigns] = useState<any[]>([]);
+  const [isCampaignBusy, setIsCampaignBusy] = useState(false);
+  const [showSendConfirmation, setShowSendConfirmation] = useState(false);
 
   useEffect(() => {
     const loadContent = async () => {
@@ -101,6 +125,87 @@ export function MarketingTab() {
 
     loadContent();
   }, []);
+
+  const loadCampaigns = async () => {
+    const response = await fetch("/api/admin/email-campaigns", { cache: "no-store" });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Unable to load campaigns.");
+    setCampaigns(result.campaigns || []);
+  };
+
+  useEffect(() => {
+    void loadCampaigns().catch((error) => {
+      setNotification({ type: "error", message: error instanceof Error ? error.message : "Unable to load campaigns." });
+    });
+  }, []);
+
+  useEffect(() => {
+    if (campaignView !== "history") return;
+    const timer = window.setInterval(() => {
+      void loadCampaigns().catch(() => undefined);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [campaignView]);
+
+  const previewRecipients = async () => {
+    setIsCampaignBusy(true);
+    try {
+      const response = await fetch("/api/admin/email-campaigns", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "preview", campaignType }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Unable to preview recipients.");
+      setRecipientCount(result.recipientCount);
+      setExcludedCount(result.excludedCount);
+      setNotification({ type: "success", message: `${result.recipientCount} recipients are eligible.` });
+    } catch (error) {
+      setNotification({ type: "error", message: error instanceof Error ? error.message : "Unable to preview recipients." });
+    } finally {
+      setIsCampaignBusy(false);
+    }
+  };
+
+  const sendTestEmail = async () => {
+    setIsCampaignBusy(true);
+    try {
+      const response = await fetch("/api/admin/email-campaigns", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "test", campaignType, subject, previewText, htmlBody, textBody, testEmail }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Unable to send test email.");
+      setNotification({ type: "success", message: "Test email accepted by Resend." });
+    } catch (error) {
+      setNotification({ type: "error", message: error instanceof Error ? error.message : "Unable to send test email." });
+    } finally {
+      setIsCampaignBusy(false);
+    }
+  };
+
+  const launchCampaign = async () => {
+    setIsCampaignBusy(true);
+    setShowSendConfirmation(false);
+    try {
+      const response = await fetch("/api/admin/email-campaigns", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "send", confirm: true, campaignType, subject, previewText, htmlBody, textBody }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Unable to launch campaign.");
+      setNotification({ type: "success", message: `Campaign queued for ${result.recipientCount} recipients.` });
+      await loadCampaigns();
+      setRecipientCount(result.recipientCount);
+      setCampaignView("history");
+    } catch (error) {
+      setNotification({ type: "error", message: error instanceof Error ? error.message : "Unable to launch campaign." });
+    } finally {
+      setIsCampaignBusy(false);
+    }
+  };
 
   const persistContent = async (nextShorts: ShortItem[], nextLinks: SocialItem[]) => {
     const supabase = createBrowserClient();
@@ -265,6 +370,105 @@ export function MarketingTab() {
 
   return (
     <div className="space-y-6">
+      <div className="dark-card p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="flex items-center gap-2 text-2xl font-bold text-white"><Mail className="h-6 w-6 text-gold-400" /> Email Campaigns</h2>
+            <p className="mt-1 text-gray-400">Compose, test, and send bulk email to registered users.</p>
+          </div>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => setCampaignView("compose")} className={`rounded-xl px-4 py-2 text-sm font-bold ${campaignView === "compose" ? "bg-gold-500 text-dark-950" : "bg-dark-800 text-gray-300"}`}>Compose</button>
+            <button type="button" onClick={() => setCampaignView("history")} className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold ${campaignView === "history" ? "bg-gold-500 text-dark-950" : "bg-dark-800 text-gray-300"}`}><History className="h-4 w-4" /> History</button>
+          </div>
+        </div>
+
+        {campaignView === "compose" ? (
+          <div className="grid gap-6 xl:grid-cols-2">
+            <div className="space-y-4">
+              <label className="block space-y-2 text-sm text-gray-400">
+                Message type
+                <select value={campaignType} onChange={(event) => setCampaignType(event.target.value as "announcement" | "marketing")} className="dark-input w-full">
+                  <option value="announcement">Service announcement</option>
+                  <option value="marketing">Marketing campaign</option>
+                </select>
+              </label>
+              {campaignType === "marketing" && (
+                <p className="rounded-xl border border-gold-500/20 bg-gold-500/10 p-3 text-xs text-gold-300">
+                  Marketing email is limited to users with recorded consent and will include an unsubscribe link.
+                </p>
+              )}
+              <label className="block space-y-2 text-sm text-gray-400">
+                Subject
+                <input value={subject} maxLength={200} onChange={(event) => setSubject(event.target.value)} className="dark-input w-full" placeholder="Platform update" />
+              </label>
+              <label className="block space-y-2 text-sm text-gray-400">
+                Preview text
+                <input value={previewText} maxLength={250} onChange={(event) => setPreviewText(event.target.value)} className="dark-input w-full" placeholder="Short summary shown in inbox previews" />
+              </label>
+              <label className="block space-y-2 text-sm text-gray-400">
+                HTML email message
+                <textarea value={htmlBody} maxLength={250000} onChange={(event) => setHtmlBody(event.target.value)} className="dark-input min-h-52 w-full" placeholder="<h1>Hello traders</h1><p>Write your message...</p>" />
+              </label>
+              <label className="block space-y-2 text-sm text-gray-400">
+                Plain-text fallback
+                <textarea value={textBody} maxLength={50000} onChange={(event) => setTextBody(event.target.value)} className="dark-input min-h-32 w-full" placeholder="Plain-text version" />
+              </label>
+              <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+                <input value={testEmail} maxLength={254} onChange={(event) => setTestEmail(event.target.value)} className="dark-input w-full" type="email" placeholder="Test recipient email" />
+                <button type="button" onClick={() => void sendTestEmail()} disabled={isCampaignBusy || !subject.trim() || !htmlBody.trim()} className="flex items-center justify-center gap-2 rounded-xl border border-gold-500/30 px-4 py-3 font-bold text-gold-300 disabled:opacity-50"><Send className="h-4 w-4" /> Test Email</button>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <div className="flex items-center gap-2 text-sm font-bold text-gray-300"><Eye className="h-4 w-4 text-gold-400" /> HTML preview</div>
+              <div className="min-h-[420px] overflow-auto rounded-xl border border-dark-700 bg-white p-5 text-dark-950">
+                {htmlBody ? <div dangerouslySetInnerHTML={{ __html: getSafePreviewHtml(htmlBody) }} /> : <p className="text-gray-400">Your email preview will appear here.</p>}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dark-800 bg-dark-950/60 p-4">
+                <div>
+                  <p className="text-sm font-bold text-white">{recipientCount === null ? "Recipient count not checked" : `${recipientCount} eligible recipients`}</p>
+                  {excludedCount !== null && <p className="text-xs text-gray-500">{excludedCount} excluded by consent or suppression</p>}
+                </div>
+                <button type="button" onClick={() => void previewRecipients()} disabled={isCampaignBusy} className="rounded-xl border border-dark-700 px-4 py-2 text-sm font-bold text-gray-300 hover:border-gold-500/40">Check recipients</button>
+              </div>
+              <button type="button" onClick={() => setShowSendConfirmation(true)} disabled={isCampaignBusy || recipientCount === null || recipientCount < 1 || !subject.trim() || !htmlBody.trim()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-gold-500 px-5 py-3 font-bold text-dark-950 disabled:opacity-50"><Send className="h-4 w-4" /> Review and Send</button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {campaigns.map((campaign) => (
+              <div key={campaign.id} className="grid gap-3 rounded-xl border border-dark-800 bg-dark-950/60 p-4 md:grid-cols-[1fr_auto]">
+                <div>
+                  <p className="font-bold text-white">{campaign.subject}</p>
+                  <p className="mt-1 text-xs text-gray-500">{campaign.campaign_type} · {new Date(campaign.created_at).toLocaleString()}</p>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-5">
+                  <span className="text-gray-400">Queued <b className="ml-1 text-white">{campaign.queued_count || 0}</b></span>
+                  <span className="text-gray-400">Accepted <b className="ml-1 text-white">{campaign.accepted_count || 0}</b></span>
+                  <span className="text-gray-400">Delivered <b className="ml-1 text-white">{campaign.delivered_count || 0}</b></span>
+                  <span className="text-gray-400">Bounced <b className="ml-1 text-white">{campaign.bounced_count || 0}</b></span>
+                  <span className="text-gray-400">Failed <b className="ml-1 text-white">{campaign.failed_count || 0}</b></span>
+                </div>
+              </div>
+            ))}
+            {campaigns.length === 0 && <p className="py-10 text-center text-gray-500">No campaigns sent yet.</p>}
+          </div>
+        )}
+
+        {showSendConfirmation && (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4">
+            <div className="w-full max-w-md space-y-5 rounded-2xl border border-dark-700 bg-dark-900 p-6">
+              <h3 className="text-xl font-bold text-white">Confirm email campaign</h3>
+              <p className="text-sm text-gray-400">Send <b className="text-white">{subject}</b> to <b className="text-white">{recipientCount}</b> eligible registered users?</p>
+              <div className="flex justify-end gap-3">
+                <button type="button" onClick={() => setShowSendConfirmation(false)} className="rounded-xl border border-dark-700 px-4 py-2 text-gray-300">Cancel</button>
+                <button type="button" onClick={() => void launchCampaign()} disabled={isCampaignBusy} className="rounded-xl bg-gold-500 px-4 py-2 font-bold text-dark-950">Confirm and Send</button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold text-white">Marketing Content</h2>

@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/email-campaigns/process",
+      "schedule": "*/1 * * * *"
+    }
+  ]
+}
