@@ -63,6 +63,10 @@ interface ManualPaymentRequestSummary {
   rejection_reason: string | null;
 }
 
+function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  return <div className={`dark-card p-6 border border-gold-500/10 backdrop-blur-sm ${className}`}>{children}</div>;
+}
+
 function DashboardContent() {
   const router = useRouter();
   const { user, profile, isAuthenticated, isLoading: authLoading, logout, refreshUser } = useAuth();
@@ -493,13 +497,6 @@ function DashboardContent() {
   }
 
   const hasActiveSubscription = data.subscriptions.length > 0;
-
-  // Modern Card Component Helper
-  const Card = ({ children, className = "" }: { children: React.ReactNode; className?: string }) => (
-    <div className={`dark-card p-6 border border-gold-500/10 backdrop-blur-sm ${className}`}>
-      {children}
-    </div>
-  );
 
   return (
     <div className="flex min-h-screen bg-dark-950 text-gray-100 font-sans selection:bg-gold-500/30">
@@ -1119,11 +1116,11 @@ function DashboardContent() {
                       <form onSubmit={handlePasswordSave} className="space-y-5">
                         <label className="block space-y-2 text-sm font-medium text-gray-400">
                           New password
-                          <input type="password" required minLength={8} autoComplete="new-password" value={passwordForm.password} onChange={(event) => setPasswordForm({ ...passwordForm, password: event.target.value })} className="dark-input w-full" />
+                          <input type="password" required minLength={8} autoComplete="new-password" value={passwordForm.password} onChange={(event) => setPasswordForm((form) => ({ ...form, password: event.target.value }))} className="dark-input w-full" />
                         </label>
                         <label className="block space-y-2 text-sm font-medium text-gray-400">
                           Confirm new password
-                          <input type="password" required minLength={8} autoComplete="new-password" value={passwordForm.confirmPassword} onChange={(event) => setPasswordForm({ ...passwordForm, confirmPassword: event.target.value })} className="dark-input w-full" />
+                          <input type="password" required minLength={8} autoComplete="new-password" value={passwordForm.confirmPassword} onChange={(event) => setPasswordForm((form) => ({ ...form, confirmPassword: event.target.value }))} className="dark-input w-full" />
                         </label>
                         {passwordMessage && (
                           <p role="status" className={passwordMessage.type === "success" ? "text-sm text-green-400" : "text-sm text-red-400"}>
