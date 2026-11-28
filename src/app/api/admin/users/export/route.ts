@@ -1,6 +1,5 @@
 import { createAdminClient } from "@/lib/supabase";
 import { requireEmailAdmin } from "@/lib/email-admin";
-import { listRegisteredRecipients } from "@/lib/email-recipients";
 import { NextResponse } from "next/server";
 
 function csvCell(value: string) {
@@ -11,9 +10,21 @@ export async function GET() {
   try {
     const auth = await requireEmailAdmin();
     if ("response" in auth) return auth.response;
-    const recipients = await listRegisteredRecipients();
+
     const admin = createAdminClient();
-    const ids = recipients.map((recipient) => recipient.id);
+    const users: Awaited<ReturnType<typeof admin.auth.admin.listUsers>>["data"]["users"] = [];
+    const perPage = 1000;
+    for (let page = 1; ; page += 1) {
+      const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
+      if (error) throw error;
+      if (!Array.isArray(data.users)) {
+        throw new Error(`Supabase Auth returned no user list for page ${page}.`);
+      }
+      users.push(...data.users);
+      if (data.users.length < perPage) break;
+    }
+
+    const ids = users.map((user) => user.id);
     const profiles = new Map<string, { full_name: string | null; role: string | null; created_at: string | null }>();
     for (let offset = 0; offset < ids.length; offset += 500) {
       const chunk = ids.slice(offset, offset + 500);
@@ -27,14 +38,14 @@ export async function GET() {
 
     const header = ["id", "email", "full_name", "role", "created_at"];
     const lines = [header.map(csvCell).join(",")];
-    for (const recipient of recipients) {
-      const profile = profiles.get(recipient.id);
+    for (const user of users) {
+      const profile = profiles.get(user.id);
       lines.push([
-        recipient.id,
-        recipient.email,
-        profile?.full_name || recipient.name || "",
+        user.id,
+        user.email || "",
+        profile?.full_name || (typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name : ""),
         profile?.role || "",
-        profile?.created_at || "",
+        profile?.created_at || user.created_at || "",
       ].map(csvCell).join(","));
     }
 

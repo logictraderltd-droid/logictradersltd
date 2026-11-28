@@ -92,7 +92,7 @@ export function UsersTab({ users, currentUserId, loadError, onRefresh }: UsersTa
             document.body.appendChild(link);
             link.click();
             link.remove();
-            window.URL.revokeObjectURL(url);
+            window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
             setNotice({ type: "success", text: "Registered users exported successfully." });
         } catch (error) {
             setNotice({ type: "error", text: error instanceof Error ? error.message : "Unable to export users." });
@@ -109,9 +109,9 @@ export function UsersTab({ users, currentUserId, loadError, onRefresh }: UsersTa
                     <p className="text-gray-400 mt-1">View and manage user accounts and permissions.</p>
                 </div>
                 <div className="flex gap-2">
-                    <button type="button" onClick={() => void exportUsers()} disabled={isExporting} className="px-4 py-2 bg-dark-800 text-gray-300 rounded-xl hover:bg-dark-700 transition-colors text-sm font-medium flex items-center gap-2 disabled:opacity-50">
+                    <button type="button" onClick={() => void exportUsers()} disabled={isExporting} aria-busy={isExporting} className="px-4 py-2 bg-dark-800 text-gray-300 rounded-xl hover:bg-dark-700 transition-colors text-sm font-medium flex items-center gap-2 disabled:opacity-50">
                         {isExporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
-                        Export CSV
+                        {isExporting ? "Exporting..." : "Export CSV"}
                     </button>
                 </div>
             </div>
