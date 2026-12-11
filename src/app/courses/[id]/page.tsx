@@ -91,15 +91,27 @@ export default function CourseDetailPage({ params }: { params: { id: string } })
       const isFreeCourse = courseData.is_active === true && courseData.metadata?.is_free === true;
       if (isAuthenticated && isFreeCourse) setHasAccess(true);
       if (user && !isFreeCourse) {
-        const { data: accessData } = await supabase
+        const { data: accessData, error: accessError } = await supabase
           .from("user_access")
           .select("*")
           .eq("user_id", user.id)
           .eq("product_id", params.id)
           .eq("is_active", true)
           .maybeSingle();
+        if (accessError) throw accessError;
 
-        setHasAccess(!!accessData && (!accessData.expires_at || new Date(accessData.expires_at) > new Date()));
+        const hasPurchasedAccess =
+          !!accessData && (!accessData.expires_at || new Date(accessData.expires_at) > new Date());
+        const { data: scholarship, error: scholarshipError } = await supabase
+          .from("course_access_scholarships")
+          .select("id")
+          .eq("user_id", user.id)
+          .eq("product_id", params.id)
+          .is("lesson_id", null)
+          .is("revoked_at", null)
+          .maybeSingle();
+        if (scholarshipError) throw scholarshipError;
+        setHasAccess(hasPurchasedAccess || !!scholarship);
       }
     } catch (error) {
       console.error("Error fetching course:", error);

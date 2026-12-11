@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createAdminClient } from '@/lib/supabase';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
+import { hasCourseScholarship } from '@/lib/course-lessons';
 
 export async function GET(
   request: NextRequest,
@@ -25,7 +27,7 @@ export async function GET(
 
     const { data: product, error: productError } = await supabase
       .from('products')
-      .select('is_active, metadata')
+      .select('is_active, product_type, metadata')
       .eq('id', video.product_id)
       .maybeSingle();
     if (productError) throw productError;
@@ -40,7 +42,11 @@ export async function GET(
       .maybeSingle();
 
     if (accessError) throw accessError;
-    if (!isFreeCourse && (!access || (access.expires_at && new Date(access.expires_at) <= new Date()))) {
+    const hasScholarship = product?.product_type === 'course' &&
+      await hasCourseScholarship(createAdminClient(), user.id, video.product_id);
+    if (!isFreeCourse &&
+        (!access || (access.expires_at && new Date(access.expires_at) <= new Date())) &&
+        !hasScholarship) {
       return NextResponse.json({ error: 'Access denied. Please purchase this course first.' }, { status: 403 });
     }
 
@@ -86,7 +92,7 @@ export async function POST(
 
     const { data: product, error: productError } = await supabase
       .from('products')
-      .select('is_active, metadata')
+      .select('is_active, product_type, metadata')
       .eq('id', video.product_id)
       .maybeSingle();
     if (productError) throw productError;
@@ -101,7 +107,11 @@ export async function POST(
       .maybeSingle();
 
     if (accessError) throw accessError;
-    if (!isFreeCourse && (!access || (access.expires_at && new Date(access.expires_at) <= new Date()))) {
+    const hasScholarship = product?.product_type === 'course' &&
+      await hasCourseScholarship(createAdminClient(), user.id, video.product_id);
+    if (!isFreeCourse &&
+        (!access || (access.expires_at && new Date(access.expires_at) <= new Date())) &&
+        !hasScholarship) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 });
     }
 

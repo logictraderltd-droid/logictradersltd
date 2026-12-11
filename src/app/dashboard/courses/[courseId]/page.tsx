@@ -74,7 +74,16 @@ export default function CourseViewerPage() {
                     .maybeSingle();
                 if (accessError) throw accessError;
                 const hasPaidAccess = !!access && (!access.expires_at || new Date(access.expires_at) > new Date());
-                if (!isFreeCourse && !hasPaidAccess && !authIsAdmin) {
+                const { data: scholarship, error: scholarshipError } = await supabase
+                    .from("course_access_scholarships")
+                    .select("id")
+                    .eq("user_id", user.id)
+                    .eq("product_id", params.courseId)
+                    .is("lesson_id", null)
+                    .is("revoked_at", null)
+                    .maybeSingle();
+                if (scholarshipError) throw scholarshipError;
+                if (!isFreeCourse && !hasPaidAccess && !scholarship && !authIsAdmin) {
                     setError("You don't have access to this course. Please purchase it to continue.");
                     setIsLoading(false);
                     return;

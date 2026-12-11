@@ -6,6 +6,7 @@ import {
 import { createAdminClient } from "@/lib/supabase";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { getPlatformSettings } from "@/lib/platform-settings";
+import { hasActiveCourseAccess, hasCourseScholarship } from "@/lib/course-lessons";
 import { NextResponse } from "next/server";
 
 function getPaymentRequestErrorMessage(error: unknown, stage: string) {
@@ -188,15 +189,8 @@ export async function POST(request: Request) {
     }
     if (product.product_type === "course") {
       stage = "checking existing course access";
-      const { data: access, error: accessError } = await admin
-        .from("user_access")
-        .select("expires_at")
-        .eq("user_id", user.id)
-        .eq("product_id", product.id)
-        .eq("is_active", true)
-        .maybeSingle();
-      if (accessError) throw accessError;
-      if (access && (!access.expires_at || new Date(access.expires_at) > new Date())) {
+      if (await hasActiveCourseAccess(admin, user.id, product.id) ||
+          await hasCourseScholarship(admin, user.id, product.id)) {
         return NextResponse.json({
           error: "You already have access to this course. Open it from your dashboard instead of paying again.",
           alreadyHasAccess: true,

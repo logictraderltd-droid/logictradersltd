@@ -1,7 +1,13 @@
 import { createManualPaymentQuote, formatSettlementAmount } from "@/lib/manual-payments";
 import { createAdminClient } from "@/lib/supabase";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { getPayableBeginnerLesson, hasActiveCourseAccess, hasLessonPurchase } from "@/lib/course-lessons";
+import {
+  getPayableBeginnerLesson,
+  hasActiveCourseAccess,
+  hasCourseScholarship,
+  hasLessonPurchase,
+  hasLessonScholarship,
+} from "@/lib/course-lessons";
 import { NextResponse } from "next/server";
 
 export async function POST(request: Request) {
@@ -18,7 +24,7 @@ export async function POST(request: Request) {
     const admin = createAdminClient();
     const { data: product, error: productError } = await admin
       .from("products")
-      .select("id, price_cents, currency, is_active, metadata")
+      .select("id, product_type, price_cents, currency, is_active, metadata")
       .eq("id", productId)
       .maybeSingle();
     if (productError) throw productError;
@@ -33,10 +39,16 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "This lesson is not available for paid checkout." }, { status: 404 });
       }
       if (await hasLessonPurchase(admin, user.id, lessonId) ||
-          await hasActiveCourseAccess(admin, user.id, product.id)) {
+          await hasLessonScholarship(admin, user.id, lessonId) ||
+          await hasActiveCourseAccess(admin, user.id, product.id) ||
+          await hasCourseScholarship(admin, user.id, product.id)) {
         return NextResponse.json({ error: "You already have access to this lesson.", alreadyHasAccess: true }, { status: 409 });
       }
       originalAmountCents = payable.lesson.price_cents;
+    } else if (product.product_type === "course" &&
+        (await hasActiveCourseAccess(admin, user.id, product.id) ||
+         await hasCourseScholarship(admin, user.id, product.id))) {
+      return NextResponse.json({ error: "You already have access to this course.", alreadyHasAccess: true }, { status: 409 });
     }
 
     const { quote, token } = await createManualPaymentQuote({

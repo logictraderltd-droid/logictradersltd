@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { hasCourseScholarship, hasLessonScholarship } from "@/lib/course-lessons";
 
 const COMMENT_MAX_LENGTH = 2000;
 const PAGE_SIZE = 500;
@@ -59,11 +60,15 @@ async function requireLessonViewer(videoId: string) {
     product.product_type === "course" &&
     product.metadata?.is_free === true;
   const isAdmin = profile?.role === "admin";
+  const admin = createAdminClient();
+  const hasScholarshipAccess =
+    await hasCourseScholarship(admin, user.id, video.product_id) ||
+    await hasLessonScholarship(admin, user.id, video.id);
   const hasActiveAccess =
     !!access &&
     (!access.expires_at || new Date(access.expires_at).getTime() > Date.now());
 
-  if (!isFreeCourse && !hasActiveAccess && !isAdmin) {
+  if (!isFreeCourse && !hasActiveAccess && !hasScholarshipAccess && !isAdmin) {
     return { response: NextResponse.json({ error: "You do not have access to this lesson." }, { status: 403 }) };
   }
 

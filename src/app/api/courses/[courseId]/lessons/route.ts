@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { hasActiveCourseAccess } from "@/lib/course-lessons";
+import { hasActiveCourseAccess, hasCourseScholarship } from "@/lib/course-lessons";
 
 export async function GET(
   _request: Request,
@@ -35,7 +35,9 @@ export async function GET(
     const isFreeCourse = product.metadata?.is_free === true;
     const isBeginnerFreeCourse =
       isFreeCourse && String(product.metadata?.level || "").toLowerCase() === "beginner";
-    const hasCourseAccess = isAdmin || await hasActiveCourseAccess(admin, user.id, product.id);
+    const hasCourseAccess = isAdmin ||
+      await hasActiveCourseAccess(admin, user.id, product.id) ||
+      await hasCourseScholarship(admin, user.id, product.id);
 
     if (!isFreeCourse && !hasCourseAccess) {
       return NextResponse.json({ error: "You do not have access to this course." }, { status: 403 });
@@ -53,21 +55,36 @@ export async function GET(
       ? lessons.filter((lesson) => lesson.is_paid === true)
       : [];
     const paywalledLessonIds = new Set(paywalledLessons.map((lesson) => lesson.id));
-    let purchasedLessonIds = new Set<string>();
+    let entitledLessonIds = new Set<string>();
     if (!hasCourseAccess && paywalledLessons.length > 0) {
-      const { data: purchases, error: purchasesError } = await admin
-        .from("course_lesson_purchases")
-        .select("lesson_id")
-        .eq("user_id", user.id)
-        .in("lesson_id", paywalledLessons.map((lesson) => lesson.id));
-      if (purchasesError) throw purchasesError;
-      if (!purchases) throw new Error("Supabase returned no lesson purchase list.");
-      purchasedLessonIds = new Set(purchases.map((purchase) => purchase.lesson_id));
+      const lessonIds = paywalledLessons.map((lesson) => lesson.id);
+      const [purchasesResult, scholarshipsResult] = await Promise.all([
+        admin
+          .from("course_lesson_purchases")
+          .select("lesson_id")
+          .eq("user_id", user.id)
+          .in("lesson_id", lessonIds),
+        admin
+          .from("course_access_scholarships")
+          .select("lesson_id")
+          .eq("user_id", user.id)
+          .in("lesson_id", lessonIds)
+          .is("revoked_at", null),
+      ]);
+      if (purchasesResult.error) throw purchasesResult.error;
+      if (scholarshipsResult.error) throw scholarshipsResult.error;
+      if (!purchasesResult.data || !scholarshipsResult.data) {
+        throw new Error("Supabase returned no lesson entitlement list.");
+      }
+      entitledLessonIds = new Set([
+        ...purchasesResult.data.map((purchase) => purchase.lesson_id),
+        ...scholarshipsResult.data.map((grant) => grant.lesson_id),
+      ]);
     }
 
     const result = lessons.map((lesson) => {
       const isPaywalledLesson = paywalledLessonIds.has(lesson.id);
-      const hasAccess = !isPaywalledLesson || hasCourseAccess || purchasedLessonIds.has(lesson.id);
+      const hasAccess = !isPaywalledLesson || hasCourseAccess || entitledLessonIds.has(lesson.id);
       return { ...lesson, video_url: hasAccess ? lesson.video_url : "", has_access: hasAccess };
     });
 

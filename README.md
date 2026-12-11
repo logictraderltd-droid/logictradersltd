@@ -165,7 +165,7 @@ CLOUDINARY_API_SECRET=your_api_secret
 2. Go to the SQL Editor
 3. Copy the contents of `supabase/schema.sql`
 4. Run the SQL to create all tables, indexes, and policies
-5. Apply `supabase/migrations/2026-11-28-lesson-comments.sql` and then `supabase/migrations/2026-11-29-course-lesson-paywall.sql` in the SQL Editor to enable lesson comments and per-lesson payments for beginner free courses.
+5. Apply `supabase/migrations/2026-11-28-lesson-comments.sql`, `supabase/migrations/2026-11-29-course-lesson-paywall.sql`, and `supabase/migrations/2026-12-11-course-scholarships.sql` in order to enable lesson comments, per-lesson payments for beginner free courses, and admin-awarded course scholarships.
 
 ### 4. Stripe Setup
 

@@ -2,7 +2,13 @@ import { randomUUID } from "crypto";
 import { createAdminClient } from "@/lib/supabase";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { getPlatformSettings } from "@/lib/platform-settings";
-import { getPayableBeginnerLesson, hasActiveCourseAccess, hasLessonPurchase } from "@/lib/course-lessons";
+import {
+  getPayableBeginnerLesson,
+  hasActiveCourseAccess,
+  hasCourseScholarship,
+  hasLessonPurchase,
+  hasLessonScholarship,
+} from "@/lib/course-lessons";
 import { verifyManualPaymentQuote, type ManualPaymentQuote } from "@/lib/manual-payments";
 import {
   getLmbtechCallbackUrl,
@@ -103,6 +109,8 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "This lesson is no longer available for paid checkout." }, { status: 404 });
       }
       if (await hasLessonPurchase(admin, user.id, lessonId) ||
+          await hasLessonScholarship(admin, user.id, lessonId) ||
+          await hasCourseScholarship(admin, user.id, product.id) ||
           await hasActiveCourseAccess(admin, user.id, product.id)) {
         return NextResponse.json({ error: "You already have access to this lesson." }, { status: 409 });
       }
@@ -121,7 +129,8 @@ export async function POST(request: Request) {
         .eq("is_active", true)
         .maybeSingle();
       if (accessError) throw accessError;
-      if (access && (!access.expires_at || new Date(access.expires_at) > new Date())) {
+      if ((access && (!access.expires_at || new Date(access.expires_at) > new Date())) ||
+          await hasCourseScholarship(admin, user.id, product.id)) {
         return NextResponse.json({ error: "You already have access to this course." }, { status: 409 });
       }
     }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Search, Edit, Trash2, Mail, Shield, User as UserIcon, Calendar, CheckCircle, X, Loader2, AlertCircle } from "lucide-react";
+import { Search, Edit, Trash2, Mail, Shield, User as UserIcon, Calendar, CheckCircle, X, Loader2, AlertCircle, GraduationCap } from "lucide-react";
 import { User } from "@/types";
 
 interface UsersTabProps {
@@ -9,6 +9,20 @@ interface UsersTabProps {
     currentUserId: string;
     loadError?: string;
     onRefresh: () => void;
+}
+
+interface ScholarshipTarget {
+    id: string;
+    productId: string;
+    lessonId: string | null;
+    kind: "course" | "lesson";
+    label: string;
+}
+
+interface ScholarshipGrant {
+    id: string;
+    label: string;
+    createdAt: string;
 }
 
 export function UsersTab({ users, currentUserId, loadError, onRefresh }: UsersTabProps) {
@@ -21,6 +35,83 @@ export function UsersTab({ users, currentUserId, loadError, onRefresh }: UsersTa
     const [isSaving, setIsSaving] = useState(false);
     const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
     const [isExporting, setIsExporting] = useState(false);
+    const [scholarshipUser, setScholarshipUser] = useState<User | null>(null);
+    const [scholarshipTargets, setScholarshipTargets] = useState<ScholarshipTarget[]>([]);
+    const [scholarshipGrants, setScholarshipGrants] = useState<ScholarshipGrant[]>([]);
+    const [selectedScholarship, setSelectedScholarship] = useState("");
+    const [isLoadingScholarships, setIsLoadingScholarships] = useState(false);
+    const [scholarshipError, setScholarshipError] = useState("");
+
+    const loadScholarships = async (userId: string) => {
+        setIsLoadingScholarships(true);
+        setScholarshipError("");
+        try {
+            const response = await fetch(`/api/admin/users/${userId}/scholarships`, { cache: "no-store" });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || "Unable to load scholarships.");
+            setScholarshipTargets(result.targets || []);
+            setScholarshipGrants(result.grants || []);
+            setSelectedScholarship((current) =>
+                (result.targets || []).some((target: ScholarshipTarget) => target.id === current)
+                    ? current
+                    : result.targets?.[0]?.id || "",
+            );
+        } catch (error) {
+            setScholarshipError(error instanceof Error ? error.message : "Unable to load scholarships.");
+        } finally {
+            setIsLoadingScholarships(false);
+        }
+    };
+
+    const openScholarships = (user: User) => {
+        setScholarshipUser(user);
+        setScholarshipTargets([]);
+        setScholarshipGrants([]);
+        setSelectedScholarship("");
+        void loadScholarships(user.id);
+    };
+
+    const grantScholarship = async (event: React.FormEvent) => {
+        event.preventDefault();
+        if (!scholarshipUser) return;
+        const target = scholarshipTargets.find((item) => item.id === selectedScholarship);
+        if (!target) return;
+
+        setIsLoadingScholarships(true);
+        setScholarshipError("");
+        try {
+            const response = await fetch(`/api/admin/users/${scholarshipUser.id}/scholarships`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ productId: target.productId, lessonId: target.lessonId }),
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || "Unable to grant scholarship.");
+            await loadScholarships(scholarshipUser.id);
+        } catch (error) {
+            setScholarshipError(error instanceof Error ? error.message : "Unable to grant scholarship.");
+            setIsLoadingScholarships(false);
+        }
+    };
+
+    const revokeScholarship = async (grantId: string) => {
+        if (!scholarshipUser) return;
+        setIsLoadingScholarships(true);
+        setScholarshipError("");
+        try {
+            const response = await fetch(`/api/admin/users/${scholarshipUser.id}/scholarships`, {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ grantId }),
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || "Unable to revoke scholarship.");
+            await loadScholarships(scholarshipUser.id);
+        } catch (error) {
+            setScholarshipError(error instanceof Error ? error.message : "Unable to revoke scholarship.");
+            setIsLoadingScholarships(false);
+        }
+    };
 
     const filteredUsers = users.filter(user => {
         const matchesSearch = (user.email || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -222,6 +313,16 @@ export function UsersTab({ users, currentUserId, loadError, onRefresh }: UsersTa
                                     <Trash2 className="w-4 h-4" />
                                 </button>
                             </div>
+                            {user.role === "customer" && (
+                                <button
+                                    type="button"
+                                    onClick={() => openScholarships(user)}
+                                    className="w-full py-2 rounded-xl bg-gold-500/10 hover:bg-gold-500/20 text-gold-300 transition-all border border-gold-500/20 text-xs font-bold flex items-center justify-center gap-2"
+                                >
+                                    <GraduationCap className="h-4 w-4" />
+                                    Manage scholarships
+                                </button>
+                            )}
                         </div>
                     </div>
                 ))}
@@ -283,6 +384,67 @@ export function UsersTab({ users, currentUserId, loadError, onRefresh }: UsersTa
                             </button>
                         </div>
                     </div>
+                </div>
+            )}
+
+            {scholarshipUser && (
+                <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4">
+                    <section className="w-full max-w-xl space-y-5 rounded-2xl border border-dark-700 bg-dark-900 p-6">
+                        <div className="flex items-center justify-between">
+                            <div>
+                                <h3 className="text-xl font-bold text-white">Manage scholarships</h3>
+                                <p className="mt-1 text-sm text-gray-400">{scholarshipUser.email}</p>
+                            </div>
+                            <button type="button" onClick={() => setScholarshipUser(null)} aria-label="Close scholarships" className="text-gray-400 hover:text-white"><X /></button>
+                        </div>
+
+                        <form onSubmit={grantScholarship} className="space-y-3">
+                            <label className="block space-y-2 text-sm text-gray-400">
+                                Grant free access to
+                                <select
+                                    value={selectedScholarship}
+                                    onChange={(event) => setSelectedScholarship(event.target.value)}
+                                    disabled={isLoadingScholarships || scholarshipTargets.length === 0}
+                                    className="dark-input w-full"
+                                >
+                                    {scholarshipTargets.length === 0
+                                        ? <option value="">No eligible paid courses or lessons</option>
+                                        : scholarshipTargets.map((target) => <option key={target.id} value={target.id}>{target.label}</option>)}
+                                </select>
+                            </label>
+                            <button
+                                type="submit"
+                                disabled={isLoadingScholarships || !selectedScholarship}
+                                className="flex items-center gap-2 rounded-xl bg-gold-500 px-4 py-2 font-bold text-dark-950 disabled:opacity-50"
+                            >
+                                {isLoadingScholarships && <Loader2 className="h-4 w-4 animate-spin" />}
+                                Grant scholarship
+                            </button>
+                        </form>
+
+                        <div className="space-y-3 border-t border-dark-800 pt-4">
+                            <h4 className="font-semibold text-white">Active scholarships</h4>
+                            {scholarshipGrants.length === 0
+                                ? <p className="text-sm text-gray-500">No active scholarships for this customer.</p>
+                                : scholarshipGrants.map((grant) => (
+                                    <div key={grant.id} className="flex items-center justify-between gap-3 rounded-xl border border-dark-800 bg-dark-950/60 p-3">
+                                        <div>
+                                            <p className="text-sm text-gray-200">{grant.label}</p>
+                                            <p className="mt-1 text-xs text-gray-500">Granted {new Date(grant.createdAt).toLocaleDateString()}</p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => void revokeScholarship(grant.id)}
+                                            disabled={isLoadingScholarships}
+                                            className="rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-semibold text-red-300 hover:bg-red-500/10 disabled:opacity-50"
+                                        >
+                                            Revoke
+                                        </button>
+                                    </div>
+                                ))}
+                        </div>
+                        {scholarshipError && <p role="alert" className="text-sm text-red-300">{scholarshipError}</p>}
+                    </section>
                 </div>
             )}
         </div>

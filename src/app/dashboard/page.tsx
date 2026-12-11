@@ -151,16 +151,26 @@ function DashboardContent() {
         const activeAccess = (accessRows || []).filter((access: any) =>
           !access.expires_at || new Date(access.expires_at) > new Date()
         );
+        const { data: scholarshipRows, error: scholarshipError } = await supabase
+          .from("course_access_scholarships")
+          .select("product_id, lesson_id")
+          .eq("user_id", user.id)
+          .is("revoked_at", null);
+        if (scholarshipError) throw scholarshipError;
         const { data: deliveryRows, error: deliveryError } = await supabase
           .from("bot_delivery_requests")
           .select("order_id, product_id, status")
           .eq("user_id", user.id);
         if (deliveryError) throw deliveryError;
 
-        const courseIds = activeAccess.filter((access: any) => {
+        const purchasedCourseIds = activeAccess.filter((access: any) => {
           const product = Array.isArray(access.products) ? access.products[0] : access.products;
           return product?.product_type === "course";
         }).map((access) => access.product_id);
+        const scholarshipCourseIds = (scholarshipRows || [])
+          .filter((scholarship) => scholarship.lesson_id === null)
+          .map((scholarship) => scholarship.product_id);
+        const courseIds = Array.from(new Set([...purchasedCourseIds, ...scholarshipCourseIds]));
 
         let courses: Course[] = [];
         if (courseIds.length > 0) {

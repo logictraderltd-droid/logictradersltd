@@ -58,6 +58,39 @@ export async function hasActiveCourseAccess(
   return !!access && (!access.expires_at || new Date(access.expires_at).getTime() > Date.now());
 }
 
+export async function hasCourseScholarship(
+  admin: AdminClient,
+  userId: string,
+  productId: string,
+) {
+  const { data, error } = await admin
+    .from("course_access_scholarships")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("product_id", productId)
+    .is("lesson_id", null)
+    .is("revoked_at", null)
+    .maybeSingle();
+  if (error) throw error;
+  return !!data;
+}
+
+export async function hasLessonScholarship(
+  admin: AdminClient,
+  userId: string,
+  lessonId: string,
+) {
+  const { data, error } = await admin
+    .from("course_access_scholarships")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("lesson_id", lessonId)
+    .is("revoked_at", null)
+    .maybeSingle();
+  if (error) throw error;
+  return !!data;
+}
+
 export async function hasLessonPurchase(
   admin: AdminClient,
   userId: string,
