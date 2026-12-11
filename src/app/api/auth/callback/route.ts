@@ -1,6 +1,7 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+import { revokeOtherSessions } from '@/lib/auth-sessions';
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
@@ -34,6 +35,17 @@ export async function GET(request: Request) {
       // After exchanging code, check if user has names in public.users; if not, redirect to complete-profile
       const { data: { session }, error: sessionErr } = await supabase.auth.getSession();
       if (session && session.user) {
+        if (!isEmailSignup) {
+          try {
+            if (sessionErr) throw sessionErr;
+            await revokeOtherSessions(session.access_token);
+          } catch (error) {
+            console.error('Unable to end other sign-in sessions:', error);
+            await supabase.auth.signOut({ scope: 'local' });
+            return NextResponse.redirect(`${appUrl}/login?error=session_policy_failed`);
+          }
+        }
+
         try {
           let userRole: string | null = null;
 

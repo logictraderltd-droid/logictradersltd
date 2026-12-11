@@ -174,6 +174,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       if (data.user) {
+        const sessionResponse = await fetch("/api/auth/single-session", {
+          method: "POST",
+          credentials: "same-origin",
+        });
+        if (!sessionResponse.ok) {
+          const result = await sessionResponse.json().catch(() => ({}));
+          await supabase.auth.signOut({ scope: "local" });
+          setUser(null);
+          setProfile(null);
+          setIsLoading(false);
+          return { error: result.error || "Unable to end other sign-in sessions. Please try again." };
+        }
+
         console.log('✅ Login successful');
         await fetchUserData(data.user.id);
       }
