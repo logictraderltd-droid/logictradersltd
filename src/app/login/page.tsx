@@ -16,6 +16,7 @@ function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirect = searchParams.get("redirect") || "/dashboard";
+  const sessionReplaced = searchParams.get("reason") === "session_replaced";
   const { login, socialLogin, isAuthenticated, isAdmin, isLoading: authLoading } = useAuth();
 
   const [formData, setFormData] = useState({
@@ -122,6 +123,11 @@ function LoginContent() {
 
         {/* Form Card */}
         <div className="dark-card p-8">
+          {sessionReplaced && (
+            <div role="status" className="mb-6 rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-300">
+              You were signed out because your account was used to sign in on another device.
+            </div>
+          )}
           {error && (
             <motion.div
               initial={{ opacity: 0, y: -10 }}

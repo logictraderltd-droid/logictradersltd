@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, useRef, ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { createBrowserClient } from "@/lib/supabase";
 import { SupabaseClient } from '@supabase/supabase-js';
 import { User, UserProfile } from "@/types";
@@ -31,6 +32,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -140,10 +142,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        if (session?.user) {
+        if (session?.user && event !== "TOKEN_REFRESHED") {
           console.log('✅ User authenticated:', session.user.id);
           await fetchUserData(session.user.id, true);
-        } else {
+        } else if (!session?.user) {
           console.log('ℹ️ User signed out');
           setUser(null);
           setProfile(null);
@@ -156,6 +158,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       subscription.unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    let checkingSession = false;
+
+    const checkSession = async () => {
+      if (checkingSession || document.visibilityState !== "visible") return;
+      checkingSession = true;
+
+      try {
+        const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        if (!session) return;
+
+        const { data, error } = await supabase.auth.refreshSession();
+        if (error) {
+          if (error.status !== 400 && error.status !== 401) {
+            console.error("Unable to verify the current sign-in session:", error);
+            return;
+          }
+        }
+
+        if (error || !data.session) {
+          await supabase.auth.signOut({ scope: "local" });
+          setUser(null);
+          setProfile(null);
+          router.replace("/login?reason=session_replaced");
+        }
+      } catch (error) {
+        console.error("Unable to verify the current sign-in session:", error);
+      } finally {
+        checkingSession = false;
+      }
+    };
+
+    const checkWhenVisible = () => {
+      if (document.visibilityState === "visible") void checkSession();
+    };
+
+    const intervalId = window.setInterval(() => void checkSession(), 30_000);
+    document.addEventListener("visibilitychange", checkWhenVisible);
+    window.addEventListener("focus", checkWhenVisible);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", checkWhenVisible);
+      window.removeEventListener("focus", checkWhenVisible);
+    };
+  }, [router, supabase]);
 
   const login = async (email: string, password: string): Promise<{ error: string | null }> => {
     try {
